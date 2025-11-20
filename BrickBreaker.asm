@@ -2,8 +2,8 @@
 	JMP start
 BrickGrid: 	times 2000 db	0 ;1brick = 4cells [never dwar on add rows!!!] [0103->4EA]
 GridUpdate:		dw 0
-Paddle_Pos: 	dw 3910
-Ball_Pos:		dw 2160
+Paddle_Pos: 	dw 3912
+Ball_Pos:		dw 2162
 Ball_XV:		dw 0
 Ball_YV:		dw 1
 oldisr:			dd 0
@@ -308,6 +308,7 @@ UpdateBXY:
 	cmp  dx, 0         ; left wall (column 0)
 	je   hit_wall
 
+	;add di, 4 ;1 agy check: wall feel aye gi
 	cmp  dx, 158       ; right wall (column 79 × 2 bytes = 158)
 	je   hit_wall
 	
@@ -355,10 +356,25 @@ UpdateBXY:
 	
 	hit_Upper_wall:
 	;dy = -dy
+	
+	;update grid here bhi bro:
+	mov di, [Ball_Pos]
+	shr di, 1
+	cmp di, 1000 ;not reached the upper half
+	ja conti5
+	
+	add di, BrickGrid
+	
+	cmp byte [di], 1
+	jne conti5
+	
+	call UpdateBrickGrid
+	
+	conti5:
 	mov ax, [Ball_YV]
 	neg ax
 	mov [Ball_YV], ax
-	jmp terminateUpdateBXYtemp1
+	jmp NoWallHit;;;ta k 1st row ki bricks b check ho jayen!!!
 	
 	terminateUpdateBXYtemp1:
 	    jmp terminateUpdateBXYtemp
@@ -697,7 +713,7 @@ delay:
     push    cx
     push    dx
 
-    mov     cx, 0x0025      ; (tune this)
+    mov     cx, 0x001F      ; (tune this)
 	outer_loop:
 		mov     dx, 0x1000       
 		inner_loop:
