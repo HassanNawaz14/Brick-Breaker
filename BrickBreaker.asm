@@ -1,13 +1,224 @@
 [org 0x0100]
 	JMP start
-BrickGrid: 	times 2000 db	0 ;1brick = 4cells [never dwar on add rows!!!] [0103->4EA]
+BrickGrid: 	times 2000 db	0 ;1brick = 3cells [never dwar on add rows!!!] [0103->4EA]
 GridUpdate:		dw 0
 Paddle_Pos: 	dw 3912
 Ball_Pos:		dw 2162
 Ball_XV:		dw 0
 Ball_YV:		dw 1
 oldisr:			dd 0
+Score:			dw 0
+Score_string:	db 'Your Score:  '
+Score_str_len:	dw	13
 
+; takes the number to be printed as its parameter 
+printnum:     push bp 
+              mov  bp, sp 
+              push es 
+              push ax 
+              push bx 
+              push cx 
+              push dx 
+              push di 
+ 
+              mov  ax, 0xb800 
+              mov  es, ax             ; point es to video base 
+              mov  ax, [bp+4]         ; load number in ax 
+              mov  bx, 10             ; use base 10 for division 
+              mov  cx, 0              ; initialize count of digits 
+ 
+nextdigit:    mov  dx, 0              ; zero upper half of dividend 
+              div  bx                 ; divide by 10 
+              add  dl, 0x30           ; convert digit into ascii value 
+              push dx                 ; save ascii value on stack 
+              inc  cx                 ; increment count of values  
+              cmp  ax, 0              ; is the quotient zero 
+              jnz  nextdigit          ; if no divide it again 
+ 
+              mov  al, 80             ; load al with columns per row 
+              mul  byte [bp+6]       ; multiply with y position 
+              add  ax, [bp+8]        ; add x position 
+              shl  ax, 1              ; turn into byte offset 
+              mov  di,ax            ; point di to 70th column 
+ 
+nextpos:      pop  dx                 ; remove a digit from the stack 
+              mov  dh, 14           ; use normal attribute 
+              mov  [es:di], dx        ; print char on screen 
+              add  di, 2              ; move to next screen location 
+              loop nextpos            ; repeat for all digits on stack 
+ 
+              pop  di 
+              pop  dx 
+              pop  cx 
+              pop  bx 
+              pop  ax 
+			  pop  es 
+              pop  bp 
+              ret  6
+              
+
+printstr:     push bp 
+              mov  bp, sp 
+              push es 
+              push ax 
+              push cx 
+              push si 
+              push di 
+ 
+              mov  ax, 0xb800 
+              mov  es, ax             ; point es to video base 
+              mov  al, 80             ; load al with columns per row 
+              mul  byte [bp+10]       ; multiply with y position 
+              add  ax, [bp+12]        ; add x position 
+              shl  ax, 1              ; turn into byte offset 
+              mov  di,ax              ; point di to required location 
+              mov  si, [bp+6]         ; point si to string 
+              mov  cx, [bp+4]         ; load length of string in cx 
+              mov  ah, [bp+8]         ; load attribute in ah 
+			  cld                     ; auto increment mode 
+nextchar:     lodsb                   ; load next char in al 
+              stosw                   ; print char/attribute pair 
+              loop nextchar           ; repeat for the whole string 
+ 
+              pop  di 
+              pop  si 
+              pop  cx 
+              pop  ax 
+              pop  es 
+              pop  bp 
+              ret  10 	
+              
+
+; ============================================================================
+; LEVEL 3: PYRAMID PATTERN (Challenging)
+; Each row has fewer bricks, creating pyramid/triangle shape
+; ============================================================================
+makeBrickGridArray_Level3:
+	pusha
+	
+	mov bx, 0
+	mov si, 0          ; Row counter
+	
+	Level3_rows:
+		cmp si, 10     ; 10 rows
+		jae done_L3
+		
+		; Calculate starting position for centering
+		; Row 0: 19 bricks, Row 1: 18 bricks, etc.
+		mov ax, 19
+		sub ax, si     ; Bricks in this row
+		
+		push ax        ; Save brick count
+		
+		; Calculate offset to center: (20 - brick_count) / 2 * 4
+		mov cx, 20
+		sub cx, ax
+		shr cx, 1      ; Divide by 2
+		shl cx, 2      ; Multiply by 4 (brick+gap)
+		add bx, cx     ; Move to starting position
+		
+		pop cx         ; cx = number of bricks to place
+		
+	Level3_brick_loop:
+		; Place brick
+		mov byte [BrickGrid + bx + 0], 1
+		mov byte [BrickGrid + bx + 1], 1
+		mov byte [BrickGrid + bx + 2], 1
+		add bx, 4      ; Move to next brick position (3 + 1 gap)
+		
+		loop Level3_brick_loop
+		
+		; Move to next row
+		push ax
+		push dx
+		mov ax, bx
+		mov dx, 0
+		push cx
+		mov cx, 80
+		div cx
+		pop cx
+		
+		; Align to next row
+		cmp dx, 0
+		je aligned_L3
+		mov ax, 80
+		sub ax, dx
+		add bx, ax
+		add bx, 80     ; Skip display row
+		
+		aligned_L3:
+		pop dx
+		pop ax
+		
+		inc si
+		jmp Level3_rows
+		
+	done_L3:
+	popa
+	ret
+
+
+; ============================================================================
+; LEVEL 4: SCATTERED PATTERN (Random-looking, Hard)
+; Uses pseudo-random gaps between bricks
+; ============================================================================
+makeBrickGridArray_Level4:
+	pusha
+	
+	mov dx, 1          ; Start with brick
+	mov bx, 0
+	mov cx, 500
+	mov si, 7          ; Pseudo-random seed
+	
+	Level4_loop:
+		cmp dx, 0
+		je no1s_L4
+		
+		; Place brick
+		mov byte [BrickGrid + bx + 0], 1
+		mov byte [BrickGrid + bx + 1], 1
+		mov byte [BrickGrid + bx + 2], 1
+		add bx, 3
+		mov dx, 0      ; Next will be gap
+		jmp continue_L4
+		
+		no1s_L4:
+		; Determine gap size using pseudo-random
+		mov ax, si
+		mov dx, 13     ; Multiply by 13
+		mul dx
+		add ax, 7      ; Add 7
+		mov si, ax     ; Update seed
+		
+		; Use lower bits to determine gap (1-3 cells)
+		and ax, 0x0003
+		inc ax         ; ax = 1, 2, 3, or 4
+		add bx, ax     ; Add gap
+		
+		mov dx, 1      ; Next will be brick
+		
+		continue_L4:
+		
+		; Check row end
+		push ax
+		push dx
+		push cx
+		mov ax, bx     
+		mov dx, 0      
+		mov cx, 80     
+		div cx 
+		cmp dx, 0
+		jne noadd80inbx_L4
+		add bx, 80
+		noadd80inbx_L4:
+		pop cx
+		pop dx
+		pop ax
+				
+		loop Level4_loop
+		
+	popa
+	ret
 
 makeBrickGridArray:
 	pusha
@@ -43,7 +254,7 @@ makeBrickGridArray:
 		push cx
 		mov ax, bx     
 		mov dx, 0      
-		mov cx, 80     ; use cx as divisor instead
+		mov cx, 80     
 		div cx 
 		cmp dx, 0
 		jne noadd80inbx1
@@ -65,9 +276,9 @@ makeBrickGridArray:
 		push ax
 		push dx
 		push cx
-		mov ax, bx     ; move bx to ax for division
-		mov dx, 0      ; clear dx (so dx:ax = bx)
-		mov cx, 80     ; use cx as divisor instead
+		mov ax, bx     
+		mov dx, 0      
+		mov cx, 80     
 		div cx 
 		cmp dx, 0
 		jne noadd80inbx
@@ -114,7 +325,9 @@ DrawBricks:
 	
 	
 	mov al, 0xB2
-	mov ah, 0x4
+	;mov al, 178
+	;mov al, 240
+	mov ah, 15
 	xor bx, bx
 	mov cx, 1000
 	xor di, di
@@ -140,6 +353,7 @@ UpdateBrickGrid:
 	pusha
 	
 	mov word [GridUpdate], 1
+	inc word [Score]
 	;[Ball_Pos] kay consecutive all(3) 1s ko 0s krna hai!!
 	mov byte[di], 0
 	
@@ -175,64 +389,39 @@ kbisr:
     push es 
 
 	mov  ax, 0xb800 
-	mov  es, ax             ; point es to video memory 
+	mov  es, ax             
 
-	in   al, 0x60           ; read a char from keyboard port 
-	cmp  al, 0x4D          ; has the Right Arrow pressed 
-	jne  nextcmp            ; no, try next comparison 
+	in   al, 0x60           
+	cmp  al, 0x4D          
+	jne  nextcmp            
 
 	cmp word[Paddle_Pos],3982
 	jae no_paddle_movement
 	add word[Paddle_Pos], 2
-	jmp  terminateKbisr               ; leave interrupt routine 
+	jmp  terminateKbisr               
  
 	nextcmp:      
-	cmp  al, 0x4B           ; has the Left Arrow pressed 
-	jne  nomatch           ; no, try next comparison 
+	cmp  al, 0x4B           
+	jne  nomatch           
 
-	cmp word[Paddle_Pos],3840
+	cmp word[Paddle_Pos],3842
 	jbe no_paddle_movement
 	sub word[Paddle_Pos], 2
-	jmp  terminateKbisr               ; leave interrupt routine 
+	jmp  terminateKbisr              
 
 	no_paddle_movement:
 	nomatch:      
 	pop  es 
 	popa 
-	jmp  far [cs:oldisr]    ; call the original ISR 
+	jmp  far [cs:oldisr]    
  
 	terminateKbisr:         
 		mov  al, 0x20 
-		out  0x20, al           ; send EOI to PIC 
+		out  0x20, al       
 
 		pop  es 
 		popa 
 		iret    
-
-; MovePaddle: ;do with hooking to remove delay!
-	; pusha
-	
-	; check_paddle_move:
-    ; mov  ah, 01h
-    ; int  16h
-    ; jz   no_paddle_move      ; ZF=1 -> no key, continue animation
-
-    ; mov  ah, 00h
-    ; int  16h                 ; read key (AL = ASCII, AH = scan code)
-
-    ;;;;process AL or AH here...
-    ; cmp  ah, 4Bh             ; left arrow scan code
-    ; jne   no_move_left
-	; sub word[Paddle_Pos], 6
-	
-	; no_move_left:
-    ; cmp  ah, 4Dh             ; right arrow
-    ; jne   no_paddle_move
-	; add word[Paddle_Pos], 6
-	
-	; no_paddle_move:
-	; popa
-	; ret
 		
 MakePaddle:
 	pusha
@@ -243,14 +432,16 @@ MakePaddle:
 	mov es, ax
 	
 	mov ax, 0x720
-	mov cx, 80
-	mov di, 3840
+	mov cx, 78
+	mov di, 3842
 	rep stosw
 	
 	mov cx, 8
-	mov di, [Paddle_Pos];;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;check it between last line limits too
+	cli
+	mov di, [Paddle_Pos]
+	sti
 	mov al, 219
-	mov ah, 0x1
+	mov ah, 0x0F
 	
 	Padel_maker:
 		mov [es:di],ax
@@ -286,8 +477,9 @@ DrawBall:
 	mov ax, 0xB800
 	mov es, ax
 	
-	mov al, 0xDC
-	mov ah, 0x2
+	;mov al, 0xDC
+	mov al, 2
+	mov ah, 13
 	mov di, [Ball_Pos]
 	mov [es:di], ax
 	
@@ -298,27 +490,24 @@ DrawBall:
 UpdateBXY:
 	pusha
 	
-	mov di, [Ball_Pos]
-	;First compare di walls (%160 for left wall | %158 for right wall)
-	xor dx, dx
-	mov ax, di
-	mov bx, 160
-	div bx
-	
-	cmp  dx, 0         ; left wall (column 0)
-	je   hit_wall
-
-	;add di, 4 ;1 agy check: wall feel aye gi
-	cmp  dx, 158       ; right wall (column 79 × 2 bytes = 158)
-	je   hit_wall
-	
-	;mov dx, [Ball_Pos];;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-	cmp dx, 2
-	jb NoWallHit ;never chekced ig...
-	cmp di, 156
-	jb hit_Upper_wall
-	
-	jmp NoWallHit
+	 mov di, [Ball_Pos]
+    
+    ; Check if ball is at top of screen (row 0 or 1)
+    cmp di, 160         ; 2 rows * 160 bytes/row
+    jb hit_Upper_wall   ; If less than 320, we're in top rows
+    
+    ; Now check side walls
+    xor dx, dx
+    mov ax, di
+    mov bx, 160
+    div bx              ; ax = row, dx = column offset
+    
+    cmp dx, 2           ; left wall (column 0's offset)
+    je hit_wall
+    cmp dx, 158         ; right wall (column 79's offset)
+    je hit_wall
+    
+    jmp NoWallHit
 	
 	
 	hit_wall:
@@ -678,7 +867,9 @@ checkLost:
 	pusha
 	
 	mov di, [Ball_Pos]
+	cli
 	mov si, [Paddle_Pos]
+	sti
 	cmp di, si
 	jb terminateCheckLost
 	call GameOverDisplay
@@ -713,7 +904,7 @@ delay:
     push    cx
     push    dx
 
-    mov     cx, 0x001F      ; (tune this)
+    mov     cx, 0x001A      ; (tune this)
 	outer_loop:
 		mov     dx, 0x1000       
 		inner_loop:
@@ -740,9 +931,14 @@ start:
 	mov  [es:9*4+2], cs     
 	sti
 	
-	call makeBrickGridArray
+	
+     call makeBrickGridArray_Level3  ; Pyramid
+    ;;; call makeBrickGridArray_Level4  ; Scattered
+	
+	;call makeBrickGridArray
 	;call makeBrickGridArrayWithOneBrick
 	call DrawBricks
+	call DrawScreenBorder
 	
 	Main_Game_Loop:
 	    call delay
@@ -751,7 +947,8 @@ start:
 		jne no_Grid_Update
 		
 		call DrawBricks
-		mov word [GridUpdate], 0
+		call DrawScreenBorder
+        mov word [GridUpdate], 0
 		
 		no_Grid_Update:
 		;call MovePaddle
@@ -761,6 +958,13 @@ start:
 		call RemoveBall
 		call MoveBall
 		call DrawBall
+		
+		mov  ax, 76         
+		push ax                 ; push x position  
+		mov  ax, 23
+		push ax	
+		push word [Score]
+		call printnum
 		
 		call checkWin
 		call checkLost
@@ -789,62 +993,80 @@ GameWinDisplay:
     mov cx, 2000        ; 80*25 characters
     xor di, di          ; start from top-left
     rep stosw           ; clear entire screen
-    
+	
+	mov  ax, 33         
+	push ax                 ; push x position  
+	mov  ax, 17 
+	push ax                 ; push y position  
+	mov  ax, 11              ; blue on black attribute 
+	push ax                 ; push attribute  
+	mov  ax, Score_string 
+	push ax                 ; push address of message 
+	push word [Score_str_len]      ; push message length 
+	call printstr
+	
+	mov  ax, 45        
+	push ax                 ; push x position  
+	mov  ax, 17
+	push ax	
+	push word [Score]
+	call printnum
+
     ; Calculate center position for "GAME OVER"
     ; Row: approximately row 12 (12*80*2 = 1920 bytes from start)
     ; Column: approximately column 36 (80-8)/2 = 36
     mov di, 1920 + 72   ; 12*160 + 36*2 = 1920 + 72
     
     ; Print "G" in red
-    mov ah, 0x04        ; red on black
+    mov ah, 129        ; red on black
     mov al, 'G'
     mov [es:di], ax
     add di, 2
     
     ; Print "A" in light red  
-    mov ah, 0x0C        ; light red on black
+    mov ah, 140        ; light red on black
     mov al, 'A'
     mov [es:di], ax
     add di, 2
     
     ; Print "M" in yellow
-    mov ah, 0x0E        ; yellow on black
+    mov ah, 142        ; yellow on black
     mov al, 'M'
     mov [es:di], ax
     add di, 2
     
     ; Print "E" in light green
-    mov ah, 0x0A        ; light green on black
+    mov ah, 138        ; light green on black
     mov al, 'E'
     mov [es:di], ax
     add di, 2
     
     ; Space between words
-    mov ah, 0x07        ; gray on black
+    mov ah, 135        ; gray on black
     mov al, ' '
     mov [es:di], ax
     add di, 2
     
     ; Print "O" in light blue
-    mov ah, 0x09        ; light blue on black
+    mov ah, 137        ; light blue on black
     mov al, 'W'
     mov [es:di], ax
     add di, 2
     
     ; Print "V" in light magenta
-    mov ah, 0x0D        ; light magenta on black
+    mov ah, 141        ; light magenta on black
     mov al, 'O'
     mov [es:di], ax
     add di, 2
     
     ; Print "E" in cyan
-    mov ah, 0x0B        ; cyan on black
+    mov ah, 139        ; cyan on black
     mov al, 'N'
     mov [es:di], ax
     add di, 2
     
     ; Print "R" in white
-    mov ah, 0x0F        ; white on black
+    mov ah, 143        ; white on black
     mov al, '!'
     mov [es:di], ax
     
@@ -883,7 +1105,7 @@ GameWinDisplay:
 GameOverDisplay:
     pusha
     push es
-    
+	    
     mov ax, 0xb800      ; video memory segment
     mov es, ax          ; point es to video memory
     
@@ -893,61 +1115,80 @@ GameOverDisplay:
     xor di, di          ; start from top-left
     rep stosw           ; clear entire screen
     
+	
+	mov  ax, 33         
+	push ax                 ; push x position  
+	mov  ax, 17 
+	push ax                 ; push y position  
+	mov  ax, 11              ; blue on black attribute 
+	push ax                 ; push attribute  
+	mov  ax, Score_string 
+	push ax                 ; push address of message 
+	push word [Score_str_len]      ; push message length 
+	call printstr
+	
+	mov  ax, 45        
+	push ax                 ; push x position  
+	mov  ax, 17
+	push ax	
+	push word [Score]
+	call printnum
+
     ; Calculate center position for "GAME OVER"
     ; Row: approximately row 12 (12*80*2 = 1920 bytes from start)
     ; Column: approximately column 36 (80-8)/2 = 36
     mov di, 1920 + 72   ; 12*160 + 36*2 = 1920 + 72
     
     ; Print "G" in red
-    mov ah, 0x04        ; red on black
+    mov ah, 129        ; red on black
     mov al, 'G'
     mov [es:di], ax
     add di, 2
     
     ; Print "A" in light red  
-    mov ah, 0x0C        ; light red on black
+    mov ah, 140        ; light red on black
     mov al, 'A'
     mov [es:di], ax
     add di, 2
     
     ; Print "M" in yellow
-    mov ah, 0x0E        ; yellow on black
+    mov ah, 142        ; yellow on black
     mov al, 'M'
     mov [es:di], ax
     add di, 2
     
     ; Print "E" in light green
-    mov ah, 0x0A        ; light green on black
+    mov ah, 138        ; light green on black
     mov al, 'E'
     mov [es:di], ax
     add di, 2
     
     ; Space between words
-    mov ah, 0x07        ; gray on black
+    mov ah, 135        ; gray on black
     mov al, ' '
     mov [es:di], ax
     add di, 2
     
     ; Print "O" in light blue
-    mov ah, 0x09        ; light blue on black
+    mov ah, 137        ; light blue on black
     mov al, 'O'
     mov [es:di], ax
     add di, 2
     
     ; Print "V" in light magenta
-    mov ah, 0x0D        ; light magenta on black
+    mov ah, 141        ; light magenta on black
     mov al, 'V'
     mov [es:di], ax
     add di, 2
     
     ; Print "E" in cyan
-    mov ah, 0x0B        ; cyan on black
+    mov ah, 139        ; cyan on black
     mov al, 'E'
     mov [es:di], ax
     add di, 2
     
     ; Print "R" in white
-    mov ah, 0x0F        ; white on black
+    mov ah, 143        ; white on black
     mov al, 'R'
     mov [es:di], ax
     
@@ -978,6 +1219,61 @@ GameOverDisplay:
         pop cx
         loop delayLoop1
     
+    pop es
+    popa
+    ret
+    
+DrawScreenBorder:
+    pusha
+    push es
+    
+    mov ax, 0xB800
+    mov es, ax          ; point es to video memory
+    
+    ; Border attributes
+    mov bx, 0x1F00      ; store attribute in BH (Blue on White), BL=0 for now
+    
+        ; Draw left border
+        mov di, 0           ; start at top-left
+        mov cx, 25          ; 25 rows
+        mov bl, 0xB3        ; vertical line character │
+    draw_left_border:
+        mov [es:di], bx
+        add di, 160         ; move to next row
+        loop draw_left_border
+        
+        ; Draw right border
+        mov di, 158         ; top-right corner (79 * 2 = 158)
+        mov cx, 25
+        mov bl, 0xB3        ; vertical line character │
+    draw_right_border:
+        mov [es:di], bx
+        add di, 160         ; next row
+        loop draw_right_border
+        
+    ; Draw corners with special characters
+    mov bh, 0x4F        ; White on Red for corners
+    
+    ; Top-left corner
+    mov di, 0
+    mov bl, 0xDA        ; ┌ character
+    mov [es:di], bx
+    
+    ; Top-right corner  
+    mov di, 158
+    mov bl, 0xBF        ; ┐ character
+    mov [es:di], bx
+    
+    ; Bottom-left corner
+    mov di, 3840
+    mov bl, 0xC0        ; └ character
+    mov [es:di], bx
+    
+    ; Bottom-right corner
+    mov di, 3998        ; 3840 + 158 = 3998
+    mov bl, 0xD9        ; ┘ character
+    mov [es:di], bx
+        
     pop es
     popa
     ret
